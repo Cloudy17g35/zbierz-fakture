@@ -19,14 +19,25 @@ _SAMPLE = [
     ("Coworking Przystań", "7123345609", "2026/12/0045", 984.00, 27),
 ]
 
-DEMO_TOKEN_HINT = "demo"
+# Starsze, już zapłacone faktury, żeby w trybie demo było widać kilka stron listy.
+_PAID_SELLERS = [
+    ("Serwerownia Północ Sp. z o.o.", "5842710933", 369.00),
+    ("Biuro Rachunkowe Kowalczyk", "7010455821", 1230.00),
+    ("Paliwa Mazowsze Sp. z o.o.", "5272801146", 587.12),
+    ("Coworking Przystań", "7123345609", 984.00),
+    ("Hurtownia Elektryczna Volt s.c.", "6762319004", 1296.30),
+]
+_PAID_COUNT = 15
 
 
 def _ksef_number(seller_nip: str, issued: date, index: int) -> str:
     return f"{seller_nip}-{issued:%Y%m%d}-{index:012X}-{index * 7 % 256:02X}"
 
 
-def sample_invoice_xml(seller: str, seller_nip: str, number: str, amount: float, issued: date, due: date) -> str:
+def sample_invoice_xml(
+    seller: str, seller_nip: str, number: str, amount: float, issued: date, due: date, paid: bool = False
+) -> str:
+    paid_xml = f"<Zaplacono>1</Zaplacono><DataZaplaty>{issued.isoformat()}</DataZaplaty>" if paid else ""
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">
   <Naglowek><KodFormularza kodSystemowy="FA (3)" wersjaSchemy="1-0E">FA</KodFormularza><WariantFormularza>3</WariantFormularza></Naglowek>
@@ -36,7 +47,7 @@ def sample_invoice_xml(seller: str, seller_nip: str, number: str, amount: float,
     <P_1>{issued.isoformat()}</P_1>
     <P_2>{number}</P_2>
     <P_15>{amount:.2f}</P_15>
-    <Platnosc>
+    <Platnosc>{paid_xml}
       <TerminPlatnosci><Termin>{due.isoformat()}</Termin></TerminPlatnosci>
       <FormaPlatnosci>6</FormaPlatnosci>
       <RachunekBankowy><NrRB>00000000000000000000000000</NrRB></RachunekBankowy>
@@ -54,9 +65,13 @@ class DemoKsefClient:
         self._invoices: list[dict[str, Any]] = []
         self._xml: dict[str, str] = {}
         stored = datetime.now(timezone.utc) - timedelta(days=10)
-        for i, (seller, nip, number, amount, due_in) in enumerate(_SAMPLE, start=1):
+        samples = [(seller, nip, number, amount, due_in, False) for seller, nip, number, amount, due_in in _SAMPLE]
+        for k in range(_PAID_COUNT):
+            seller, nip, amount = _PAID_SELLERS[k % len(_PAID_SELLERS)]
+            samples.append((seller, nip, f"FV/{k + 1:03d}/2026", amount, -18 - 4 * k, True))
+        for i, (seller, nip, number, amount, due_in, paid) in enumerate(samples, start=1):
             due = today + timedelta(days=due_in)
-            issued = due - timedelta(days=14)
+            issued = due - timedelta(days=30)
             ksef_number = _ksef_number(nip, issued, i * 977_123)
             self._invoices.append(
                 {
@@ -70,7 +85,7 @@ class DemoKsefClient:
                     "invoiceType": "Vat",
                 }
             )
-            self._xml[ksef_number] = sample_invoice_xml(seller, nip, number, amount, issued, due)
+            self._xml[ksef_number] = sample_invoice_xml(seller, nip, number, amount, issued, due, paid)
 
     def login_with_ksef_token(self, nip: str, ksef_token: str) -> None:
         if not ksef_token:

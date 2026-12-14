@@ -1,8 +1,9 @@
 # Zbierz fakturę
 
 Lokalna aplikacja, która pobiera Twoje **faktury zakupowe z KSeF** (Krajowy System e-Faktur, API 2.0)
-i pokazuje je w jednej liście posortowanej według **terminu płatności**: co jest po terminie,
-co trzeba zapłacić w ciągu 7 dni, a co później.
+i pokazuje je w liście **od najnowszych, po 10 na stronę**, z **terminem płatności** każdej faktury:
+co jest po terminie, co trzeba zapłacić w ciągu 7 dni, a co później. Kafelki u góry sumują
+kwoty ze wszystkich pobranych faktur.
 
 Aplikacja działa tylko na Twoim komputerze (`http://127.0.0.1:8765`). Nie ma serwera w chmurze.
 

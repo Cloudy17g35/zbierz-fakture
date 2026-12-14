@@ -2,6 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 let status = null;
+let currentPage = 1;
 
 async function api(path, options = {}) {
   const init = { method: options.method || "GET", headers: {} };
@@ -47,14 +48,14 @@ function plDays(n) {
 
 function plInvoices(n) {
   const mod10 = n % 10, mod100 = n % 100;
-  if (n === 1) return "1 faktura";
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} faktury`;
-  return `${n} faktur`;
+  if (n === 1) return "1 faktura zakupowa";
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} faktury zakupowe`;
+  return `${n} faktur zakupowych`;
 }
 
 function dueLabel(row) {
   switch (row.status) {
-    case "paid": return "zapłacona przy wystawieniu";
+    case "paid": return "zapłacona";
     case "loading": return "pobieram termin…";
     case "no_due_date": return row.dueDescription || "brak terminu na fakturze";
     default:
@@ -99,6 +100,7 @@ function renderInvoices(data) {
     }
 
     tr.append(
+      cell(row.issueDate ? formatDate(row.issueDate) : "–", "issue-date"),
       due,
       seller,
       cell(row.invoiceNumber || ""),
@@ -108,10 +110,14 @@ function renderInvoices(data) {
     tbody.append(tr);
   }
 
-  const unpaid = data.invoices.filter((r) => r.status !== "paid").length;
-  $("empty").hidden = data.invoices.length > 0;
+  currentPage = data.page;
+  $("empty").hidden = data.total > 0;
   $("list-lead").textContent =
-    `${plInvoices(data.invoices.length)} zakupowych z KSeF, do zapłaty: ${unpaid}. Posortowane według terminu płatności.`;
+    `${plInvoices(data.total)} z KSeF, do zapłaty: ${data.unpaidCount}. Od najnowszych.`;
+  $("pager").hidden = data.pageCount <= 1;
+  $("page-info").textContent = `Strona ${data.page} z ${data.pageCount}`;
+  $("prev-btn").disabled = data.page <= 1;
+  $("next-btn").disabled = data.page >= data.pageCount;
   $("sum-overdue").textContent = formatSums(data.summary.overdue);
   $("sum-soon").textContent = formatSums(data.summary.soon);
   $("sum-soon-label").textContent = `Do ${formatDate(data.weekEnd).slice(0, 5)}`;
@@ -128,8 +134,8 @@ function showMessage(text) {
   el.hidden = !text;
 }
 
-async function loadInvoices() {
-  renderInvoices(await api("/api/invoices"));
+async function loadInvoices(page = currentPage) {
+  renderInvoices(await api(`/api/invoices?page=${encodeURIComponent(page)}`));
 }
 
 function showLogin() {
@@ -187,7 +193,7 @@ $("login-form").addEventListener("submit", async (event) => {
     await refreshStatus();
     showList();
     showMessage(result.message);
-    await loadInvoices();
+    await loadInvoices(1);
   } catch (err) {
     errorEl.textContent = err.message;
     errorEl.hidden = false;
@@ -211,6 +217,9 @@ $("sync-btn").addEventListener("click", async () => {
     btn.disabled = false;
   }
 });
+
+$("prev-btn").addEventListener("click", () => loadInvoices(currentPage - 1));
+$("next-btn").addEventListener("click", () => loadInvoices(currentPage + 1));
 
 $("logout-btn").addEventListener("click", async () => {
   await api("/api/logout", { method: "POST", body: { forget: false } });

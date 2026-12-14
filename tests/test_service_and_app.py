@@ -31,14 +31,25 @@ def test_bledny_nip(service):
 def test_logowanie_synchronizacja_i_lista(service):
     service.login("526-025-02-74", "token", "prod", remember=True)
     result = service.sync()
-    assert result.new_invoices == 8
+    assert result.new_invoices == 23
     assert result.pending_details == 0
 
     view = service.invoices()
-    statuses = [r["status"] for r in view["invoices"]]
-    assert statuses == ["overdue", "soon", "soon", "soon", "soon", "later", "later", "later"]
-    first = view["invoices"][0]
-    assert first["daysLeft"] == -4 and first["dueDate"] == "2026-12-10"
+    assert (view["page"], view["pageCount"], view["total"], view["unpaidCount"]) == (1, 3, 23, 8)
+    assert len(view["invoices"]) == 10
+    issue_dates = [r["issueDate"] for r in view["invoices"]]
+    assert issue_dates == sorted(issue_dates, reverse=True)
+    newest = view["invoices"][0]
+    assert newest["dueDate"] == "2027-01-10" and newest["status"] == "later"
+
+    last_page = service.invoices(page=3)
+    assert len(last_page["invoices"]) == 3
+    assert all(r["status"] == "paid" for r in last_page["invoices"])
+    assert last_page["invoices"][-1]["issueDate"] < issue_dates[-1]
+    assert service.invoices(page=99)["page"] == 3
+
+    statuses = {r["ksefNumber"]: r["status"] for p in (1, 2, 3) for r in service.invoices(page=p)["invoices"]}
+    assert sorted(statuses.values()).count("overdue") == 1
     assert view["summary"]["overdue"] == {"PLN": 1845.0}
     assert view["summary"]["soon"] == {"PLN": 8771.4}
     assert view["summary"]["unpaid"] == {"PLN": 15288.27}
@@ -72,10 +83,10 @@ def test_limit_ksef_zostawia_czesc_do_dociagniecia(service, monkeypatch):
 
     monkeypatch.setattr(DemoKsefClient, "get_invoice_xml", limited)
     result = service.sync()
-    assert result.pending_details == 5
+    assert result.pending_details == 20
     assert "10 min" in result.message
-    view = service.invoices()
-    assert sum(r["status"] == "loading" for r in view["invoices"]) == 5
+    loading = sum(r["status"] == "loading" for p in (1, 2, 3) for r in service.invoices(page=p)["invoices"])
+    assert loading == 20
 
     monkeypatch.setattr(DemoKsefClient, "get_invoice_xml", original)
     assert service.sync().pending_details == 0
@@ -87,7 +98,7 @@ def test_widok_faktury_zaplaconej_i_bez_terminu():
         "B": {"meta": {"ksefNumber": "B", "grossAmount": 20, "currency": "EUR"}, "details": {"dueDate": None, "dueDescription": "14 dni od dostawy"}},
     }}
     view = build_invoice_view(cache, TODAY)
-    assert [r["status"] for r in view["invoices"]] == ["no_due_date", "paid"]
+    assert {r["status"] for r in view["invoices"]} == {"no_due_date", "paid"}
     assert view["summary"]["unpaid"] == {"EUR": 20.0}
 
 
@@ -113,7 +124,9 @@ def test_api_logowanie_i_lista(service):
     res = client.post("/api/login", json={"nip": "526-025-02-74", "token": "t", "env": "demo", "remember": True})
     assert res.status_code == 200, res.text
     data = client.get("/api/invoices").json()
-    assert len(data["invoices"]) == 8
+    assert len(data["invoices"]) == 10 and data["total"] == 23
+    page2 = client.get("/api/invoices", params={"page": 2}).json()
+    assert page2["page"] == 2 and len(page2["invoices"]) == 10
     status = client.get("/api/status").json()
     assert status["loggedIn"] and status["env"] == "demo"
     assert "token" not in str(status).lower().replace("hassavedtoken", "")

@@ -235,7 +235,7 @@ class InvoiceService:
 
     def _fetch_details(self, invoices: dict[str, Any]) -> None:
         assert self._client
-        for number, entry in sorted(invoices.items(), key=lambda kv: kv[1]["meta"].get("issueDate") or ""):
+        for number, entry in sorted(invoices.items(), key=lambda kv: kv[1]["meta"].get("issueDate") or "", reverse=True):
             if "details" in entry:
                 continue
             xml = self._client.get_invoice_xml(number)
@@ -255,12 +255,12 @@ class InvoiceService:
                 "sellerName": info.seller_name,
             }
 
-    def invoices(self) -> dict[str, Any]:
+    def invoices(self, page: int = 1) -> dict[str, Any]:
         if not self.logged_in:
             raise LoginError("Najpierw zaloguj się do KSeF.")
         assert self.nip
         cache = self.store.cache(self.env, self.nip)
-        return build_invoice_view(cache, self._today())
+        return build_invoice_view(cache, self._today(), page=page)
 
 
 def _slim_meta(meta: dict[str, Any]) -> dict[str, Any]:
@@ -285,8 +285,11 @@ def _rate_limit_message(retry_after: int | None) -> str:
     return "KSeF chwilowo ogranicza liczbę zapytań. Spróbuj odświeżyć za kilka minut."
 
 
-def build_invoice_view(cache: dict[str, Any], today: date) -> dict[str, Any]:
-    """Lista faktur posortowana po terminie płatności, z podsumowaniem kwot."""
+PAGE_SIZE = 10
+
+
+def build_invoice_view(cache: dict[str, Any], today: date, page: int = 1, page_size: int = PAGE_SIZE) -> dict[str, Any]:
+    """Strona listy faktur, od najnowszych (data wystawienia), z podsumowaniem kwot ze wszystkich faktur."""
     rows = []
     for entry in (cache.get("invoices") or {}).values():
         meta = entry.get("meta") or {}
@@ -311,6 +314,7 @@ def build_invoice_view(cache: dict[str, Any], today: date) -> dict[str, Any]:
                 "ksefNumber": meta.get("ksefNumber"),
                 "invoiceNumber": meta.get("invoiceNumber"),
                 "issueDate": meta.get("issueDate"),
+                "permanentStorageDate": meta.get("permanentStorageDate"),
                 "sellerName": meta.get("sellerName") or (details or {}).get("sellerName") or meta.get("sellerNip"),
                 "sellerNip": meta.get("sellerNip"),
                 "grossAmount": meta.get("grossAmount"),
@@ -323,8 +327,7 @@ def build_invoice_view(cache: dict[str, Any], today: date) -> dict[str, Any]:
             }
         )
 
-    order = {"overdue": 0, "soon": 1, "later": 2, "no_due_date": 3, "loading": 4, "paid": 5}
-    rows.sort(key=lambda r: (order[r["status"]], r["dueDate"] or "9999", r["issueDate"] or ""))
+    rows.sort(key=lambda r: (r["issueDate"] or "", r["permanentStorageDate"] or "", r["ksefNumber"] or ""), reverse=True)
 
     def total(statuses: set[str]) -> dict[str, float]:
         sums: dict[str, float] = {}
@@ -333,12 +336,22 @@ def build_invoice_view(cache: dict[str, Any], today: date) -> dict[str, Any]:
                 sums[r["currency"]] = round(sums.get(r["currency"], 0.0) + float(r["grossAmount"]), 2)
         return sums
 
+    total_count = len(rows)
+    page_count = max(1, -(-total_count // page_size))
+    page = min(max(1, page), page_count)
+    start = (page - 1) * page_size
+
     week_end = today + timedelta(days=7)
     return {
         "today": today.isoformat(),
         "weekEnd": week_end.isoformat(),
         "lastSync": cache.get("lastSync"),
-        "invoices": rows,
+        "invoices": rows[start : start + page_size],
+        "page": page,
+        "pageSize": page_size,
+        "pageCount": page_count,
+        "total": total_count,
+        "unpaidCount": sum(1 for r in rows if r["status"] != "paid"),
         "summary": {
             "overdue": total({"overdue"}),
             "soon": total({"soon"}),

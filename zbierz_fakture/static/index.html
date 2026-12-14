@@ -55,7 +55,7 @@
   <main class="content">
     <div class="heading-row">
       <div>
-        <h1>Faktury do zapłaty</h1>
+        <h1>Faktury zakupowe</h1>
         <p id="list-lead" class="muted"></p>
       </div>
       <div class="tiles">
@@ -67,11 +67,16 @@
     <p id="sync-message" class="notice" role="status" hidden></p>
     <div class="card table-wrap">
       <table>
-        <thead><tr><th scope="col">Termin płatności</th><th scope="col">Sprzedawca</th><th scope="col">Numer faktury</th><th scope="col" class="num">Kwota brutto</th><th scope="col">Numer KSeF</th></tr></thead>
+        <thead><tr><th scope="col">Data wystawienia</th><th scope="col">Termin płatności</th><th scope="col">Sprzedawca</th><th scope="col">Numer faktury</th><th scope="col" class="num">Kwota brutto</th><th scope="col">Numer KSeF</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
       <p id="empty" class="empty" hidden>Brak faktur zakupowych z ostatnich 90 dni.</p>
     </div>
+    <nav id="pager" class="pager" aria-label="Strony listy faktur" hidden>
+      <button id="prev-btn" class="btn secondary" type="button">← Nowsze</button>
+      <span id="page-info" class="muted small"></span>
+      <button id="next-btn" class="btn secondary" type="button">Starsze →</button>
+    </nav>
   </main>
 </div>
 

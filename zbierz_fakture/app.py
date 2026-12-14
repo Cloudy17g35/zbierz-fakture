@@ -78,9 +78,9 @@ def create_app(service: InvoiceService, port: int, demo: bool = False) -> FastAP
         return {"ok": True, "newInvoices": result.new_invoices, "message": result.message}
 
     @app.get("/api/invoices")
-    def invoices():
+    def invoices(page: int = 1):
         try:
-            return service.invoices()
+            return service.invoices(page=page)
         except LoginError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
