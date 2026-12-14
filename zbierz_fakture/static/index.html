@@ -64,13 +64,18 @@
         <div class="tile"><div class="tile-label">Razem do zapłaty</div><div id="sum-unpaid" class="tile-value"></div></div>
       </div>
     </div>
+    <div class="filters" role="group" aria-label="Filtr faktur">
+      <button class="filter" type="button" data-filter="unpaid" aria-pressed="true">Niezapłacone <span class="count" id="count-unpaid"></span></button>
+      <button class="filter" type="button" data-filter="paid" aria-pressed="false">Zapłacone <span class="count" id="count-paid"></span></button>
+      <button class="filter" type="button" data-filter="all" aria-pressed="false">Wszystkie <span class="count" id="count-all"></span></button>
+    </div>
     <p id="sync-message" class="notice" role="status" hidden></p>
     <div class="card table-wrap">
       <table>
-        <thead><tr><th scope="col">Data wystawienia</th><th scope="col">Termin płatności</th><th scope="col">Sprzedawca</th><th scope="col">Numer faktury</th><th scope="col" class="num">Kwota brutto</th><th scope="col">Numer KSeF</th></tr></thead>
+        <thead><tr><th scope="col">Data wystawienia</th><th scope="col">Termin płatności</th><th scope="col">Sprzedawca</th><th scope="col">Numer faktury</th><th scope="col" class="num">Kwota brutto</th><th scope="col">Numer KSeF</th><th scope="col"><span class="visually-hidden">Zapłata</span></th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
-      <p id="empty" class="empty" hidden>Brak faktur zakupowych z ostatnich 90 dni.</p>
+      <p id="empty" class="empty" hidden></p>
     </div>
     <nav id="pager" class="pager" aria-label="Strony listy faktur" hidden>
       <button id="prev-btn" class="btn secondary" type="button">← Nowsze</button>

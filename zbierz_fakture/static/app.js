@@ -3,6 +3,7 @@
 const $ = (id) => document.getElementById(id);
 let status = null;
 let currentPage = 1;
+let currentFilter = "unpaid";
 
 async function api(path, options = {}) {
   const init = { method: options.method || "GET", headers: {} };
@@ -55,7 +56,7 @@ function plInvoices(n) {
 
 function dueLabel(row) {
   switch (row.status) {
-    case "paid": return "zapłacona";
+    case "paid": return row.paidSource === "manual" ? "oznaczona jako zapłacona" : "zapłacona przy wystawieniu";
     case "loading": return "pobieram termin…";
     case "no_due_date": return row.dueDescription || "brak terminu na fakturze";
     default:
@@ -71,6 +72,43 @@ function cell(text, className) {
   td.textContent = text;
   return td;
 }
+
+function markCell(row) {
+  const td = document.createElement("td");
+  if (row.paidSource === "invoice") {
+    const note = document.createElement("span");
+    note.className = "paid-note";
+    note.textContent = "według faktury";
+    td.append(note);
+    return td;
+  }
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn secondary mark-btn";
+  const paid = row.status === "paid";
+  btn.textContent = paid ? "Cofnij zapłatę" : "Oznacz zapłatę";
+  btn.setAttribute("aria-label", paid
+    ? `Cofnij oznaczenie zapłaty faktury ${row.invoiceNumber || ""}`
+    : `Oznacz fakturę ${row.invoiceNumber || ""} jako zapłaconą`);
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      await api(`/api/invoices/${encodeURIComponent(row.ksefNumber)}/paid`, { method: "POST", body: { paid: !paid } });
+      await loadInvoices();
+    } catch (err) {
+      showMessage(err.message);
+      btn.disabled = false;
+    }
+  });
+  td.append(btn);
+  return td;
+}
+
+const EMPTY_TEXT = {
+  unpaid: "Wszystko zapłacone. Nie ma faktur czekających na zapłatę.",
+  paid: "Nie ma jeszcze zapłaconych faktur.",
+  all: "Brak faktur zakupowych z ostatnich 90 dni.",
+};
 
 function renderInvoices(data) {
   const tbody = $("rows");
@@ -88,7 +126,7 @@ function renderInvoices(data) {
     label.textContent = dueLabel(row);
     due.append(dueDate, label);
 
-    const seller = cell(row.sellerName || "");
+    const seller = cell(row.sellerName || "", "seller");
     if (row.sellerNip) {
       const nip = document.createElement("span");
       nip.className = "seller-nip";
@@ -106,14 +144,21 @@ function renderInvoices(data) {
       cell(row.invoiceNumber || ""),
       cell(formatMoney(row.grossAmount, row.currency), "num"),
       cell(row.ksefNumber || "", "ksef"),
+      markCell(row),
     );
     tbody.append(tr);
   }
 
   currentPage = data.page;
+  currentFilter = data.filter;
   $("empty").hidden = data.total > 0;
+  $("empty").textContent = EMPTY_TEXT[data.filter];
   $("list-lead").textContent =
-    `${plInvoices(data.total)} z KSeF, do zapłaty: ${data.unpaidCount}. Od najnowszych.`;
+    `${plInvoices(data.counts.all)} z KSeF, do zapłaty: ${data.counts.unpaid}. Od najnowszych.`;
+  for (const key of ["unpaid", "paid", "all"]) $(`count-${key}`).textContent = data.counts[key];
+  for (const btn of document.querySelectorAll(".filter")) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.filter === data.filter));
+  }
   $("pager").hidden = data.pageCount <= 1;
   $("page-info").textContent = `Strona ${data.page} z ${data.pageCount}`;
   $("prev-btn").disabled = data.page <= 1;
@@ -134,8 +179,13 @@ function showMessage(text) {
   el.hidden = !text;
 }
 
-async function loadInvoices(page = currentPage) {
-  renderInvoices(await api(`/api/invoices?page=${encodeURIComponent(page)}`));
+async function loadInvoices(page = currentPage, filter = currentFilter) {
+  const query = new URLSearchParams({ page: String(page), filter });
+  renderInvoices(await api(`/api/invoices?${query}`));
+}
+
+for (const btn of document.querySelectorAll(".filter")) {
+  btn.addEventListener("click", () => loadInvoices(1, btn.dataset.filter));
 }
 
 function showLogin() {
@@ -237,9 +287,21 @@ $("forget-btn").addEventListener("click", async () => {
 (async function init() {
   try {
     await refreshStatus();
+    if (!status.loggedIn && status.hasSavedToken && !status.autoLoginTried) {
+      showLogin();
+      const btn = $("login-btn");
+      btn.disabled = true;
+      btn.textContent = "Łączę z KSeF…";
+      const result = await api("/api/auto-login", { method: "POST" });
+      btn.disabled = false;
+      btn.textContent = "Połącz i pobierz faktury";
+      await refreshStatus();
+      if (result.ok) showMessage(result.message);
+      else if (result.message) { $("login-error").textContent = result.message; $("login-error").hidden = false; }
+    }
     if (status.loggedIn) {
       showList();
-      await loadInvoices();
+      await loadInvoices(1, "unpaid");
     } else {
       showLogin();
     }

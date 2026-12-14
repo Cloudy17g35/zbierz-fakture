@@ -34,22 +34,26 @@ def test_logowanie_synchronizacja_i_lista(service):
     assert result.new_invoices == 23
     assert result.pending_details == 0
 
-    view = service.invoices()
-    assert (view["page"], view["pageCount"], view["total"], view["unpaidCount"]) == (1, 3, 23, 8)
+    view = service.invoices(filter="all")
+    assert (view["page"], view["pageCount"], view["total"]) == (1, 3, 23)
+    assert view["counts"] == {"all": 23, "paid": 15, "unpaid": 8}
     assert len(view["invoices"]) == 10
     issue_dates = [r["issueDate"] for r in view["invoices"]]
     assert issue_dates == sorted(issue_dates, reverse=True)
     newest = view["invoices"][0]
     assert newest["dueDate"] == "2027-01-10" and newest["status"] == "later"
 
-    last_page = service.invoices(page=3)
+    last_page = service.invoices(page=3, filter="all")
     assert len(last_page["invoices"]) == 3
-    assert all(r["status"] == "paid" for r in last_page["invoices"])
-    assert last_page["invoices"][-1]["issueDate"] < issue_dates[-1]
-    assert service.invoices(page=99)["page"] == 3
+    assert all(r["status"] == "paid" and r["paidSource"] == "invoice" for r in last_page["invoices"])
+    assert service.invoices(page=99, filter="all")["page"] == 3
 
-    statuses = {r["ksefNumber"]: r["status"] for p in (1, 2, 3) for r in service.invoices(page=p)["invoices"]}
-    assert sorted(statuses.values()).count("overdue") == 1
+    # Domyślnie tylko niezapłacone.
+    unpaid = service.invoices()
+    assert unpaid["filter"] == "unpaid" and unpaid["total"] == 8 and unpaid["pageCount"] == 1
+    assert [r["status"] for r in unpaid["invoices"]].count("overdue") == 1
+    assert service.invoices(filter="paid")["total"] == 15
+    assert service.invoices(filter="cokolwiek")["filter"] == "unpaid"
     assert view["summary"]["overdue"] == {"PLN": 1845.0}
     assert view["summary"]["soon"] == {"PLN": 8771.4}
     assert view["summary"]["unpaid"] == {"PLN": 15288.27}
@@ -85,7 +89,7 @@ def test_limit_ksef_zostawia_czesc_do_dociagniecia(service, monkeypatch):
     result = service.sync()
     assert result.pending_details == 20
     assert "10 min" in result.message
-    loading = sum(r["status"] == "loading" for p in (1, 2, 3) for r in service.invoices(page=p)["invoices"])
+    loading = sum(r["status"] == "loading" for p in (1, 2, 3) for r in service.invoices(page=p, filter="all")["invoices"])
     assert loading == 20
 
     monkeypatch.setattr(DemoKsefClient, "get_invoice_xml", original)
@@ -97,7 +101,7 @@ def test_widok_faktury_zaplaconej_i_bez_terminu():
         "A": {"meta": {"ksefNumber": "A", "grossAmount": 10, "currency": "PLN"}, "details": {"dueDate": None, "paid": True}},
         "B": {"meta": {"ksefNumber": "B", "grossAmount": 20, "currency": "EUR"}, "details": {"dueDate": None, "dueDescription": "14 dni od dostawy"}},
     }}
-    view = build_invoice_view(cache, TODAY)
+    view = build_invoice_view(cache, TODAY, filter="all")
     assert {r["status"] for r in view["invoices"]} == {"no_due_date", "paid"}
     assert view["summary"]["unpaid"] == {"EUR": 20.0}
 
@@ -124,11 +128,61 @@ def test_api_logowanie_i_lista(service):
     res = client.post("/api/login", json={"nip": "526-025-02-74", "token": "t", "env": "demo", "remember": True})
     assert res.status_code == 200, res.text
     data = client.get("/api/invoices").json()
-    assert len(data["invoices"]) == 10 and data["total"] == 23
-    page2 = client.get("/api/invoices", params={"page": 2}).json()
+    assert data["filter"] == "unpaid" and data["total"] == 8
+    page2 = client.get("/api/invoices", params={"page": 2, "filter": "all"}).json()
     assert page2["page"] == 2 and len(page2["invoices"]) == 10
+
+    number = data["invoices"][0]["ksefNumber"]
+    assert client.post(f"/api/invoices/{number}/paid", json={"paid": True}).status_code == 200
+    after = client.get("/api/invoices").json()
+    assert after["total"] == 7 and number not in [r["ksefNumber"] for r in after["invoices"]]
+    paid = client.get("/api/invoices", params={"filter": "paid"}).json()
+    marked = next(r for r in paid["invoices"] if r["ksefNumber"] == number)
+    assert marked["paidSource"] == "manual" and marked["markedPaidAt"] == "2026-12-14"
+    assert client.post(f"/api/invoices/{number}/paid", json={"paid": False}).status_code == 200
+    assert client.get("/api/invoices").json()["total"] == 8
+    assert client.post("/api/invoices/nie-ma/paid", json={"paid": True}).status_code == 404
     status = client.get("/api/status").json()
     assert status["loggedIn"] and status["env"] == "demo"
     assert "token" not in str(status).lower().replace("hassavedtoken", "")
     assert client.post("/api/logout", json={}).status_code == 200
     assert client.get("/api/invoices").status_code == 401
+
+
+def test_reczne_oznaczenie_zaplaty_zmienia_sumy(service):
+    service.login(NIP, "token", "prod", remember=False)
+    service.sync()
+    overdue = next(r for r in service.invoices()["invoices"] if r["status"] == "overdue")
+    service.set_paid(overdue["ksefNumber"], True)
+    view = service.invoices()
+    assert view["summary"]["overdue"] == {}
+    assert view["summary"]["unpaid"] == {"PLN": round(15288.27 - 1845.0, 2)}
+    # Oznaczenie przetrwa kolejną synchronizację.
+    service.sync()
+    assert service.invoices()["counts"]["paid"] == 16
+
+
+def test_automatyczne_logowanie_z_pek_kluczy(tmp_path):
+    vault = TokenVault(_MemoryKeyring())
+    make = lambda: InvoiceService(
+        LocalStore(tmp_path), vault, client_factory=lambda url: DemoKsefClient(url, today=TODAY), today=lambda: TODAY
+    )
+    first = make()
+    assert not first.auto_login()  # nic nie zapisano
+    first.auto_login_tried = False
+    first.login(NIP, "token", "demo", remember=True)
+
+    # Kolejne uruchomienie aplikacji: loguje się samo.
+    second = make()
+    assert second.auto_login()
+    assert second.logged_in and second.nip == NIP and second.env == "demo"
+
+    # Po ręcznym wylogowaniu nie loguje się samo do końca tego uruchomienia.
+    second.logout()
+    assert not second.auto_login()
+
+    # Bez zapamiętania nie ma automatycznego logowania.
+    third = InvoiceService(LocalStore(tmp_path / "inny"), TokenVault(_MemoryKeyring()), client_factory=lambda url: DemoKsefClient(url))
+    third.login(NIP, "token", "prod", remember=False)
+    fourth = InvoiceService(LocalStore(tmp_path / "inny"), TokenVault(_MemoryKeyring()))
+    assert not fourth.auto_login()

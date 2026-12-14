@@ -87,8 +87,16 @@ tr.soon .due-label { color: var(--amber); }
 tr.paid { color: var(--muted); }
 tr.paid .due-label { color: var(--green); }
 .ksef { white-space: nowrap; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+td.seller { min-width: 220px; }
 .seller-nip { display: block; font-size: 12px; color: var(--muted); }
 .issue-date { white-space: nowrap; color: var(--muted); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.filter { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border-strong); background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.filter[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.filter .count { font-weight: 500; opacity: .75; margin-left: 4px; }
+.mark-btn { min-height: 36px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+.paid-note { display: block; font-size: 12px; color: var(--muted); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .pager { display: flex; align-items: center; justify-content: center; gap: 16px; }
 .empty { margin: 0; padding: 32px; text-align: center; color: var(--muted); }
 

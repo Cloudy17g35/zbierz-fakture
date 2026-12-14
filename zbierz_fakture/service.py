@@ -111,6 +111,7 @@ class InvoiceService:
         self._client: KsefClient | None = None
         self.nip: str | None = None
         self.env: str = config.DEFAULT_ENV
+        self.auto_login_tried = False
 
     # ---- Stan sesji ---------------------------------------------------------
 
@@ -130,7 +131,23 @@ class InvoiceService:
             "rememberedNip": remembered,
             "rememberedEnv": settings.get("env", config.DEFAULT_ENV),
             "hasSavedToken": bool(remembered and self.vault.load(remembered)),
+            "autoLoginTried": self.auto_login_tried,
         }
+
+    def auto_login(self) -> bool:
+        """Raz na uruchomienie: loguje zapamiętanym NIP-em i tokenem z pęku kluczy."""
+        with self._lock:
+            if self.logged_in:
+                return True
+            if self.auto_login_tried:
+                return False
+            self.auto_login_tried = True
+            settings = self.store.settings()
+            nip = settings.get("nip")
+            if not nip or not self.vault.load(nip):
+                return False
+            self.login(nip, None, settings.get("env", config.DEFAULT_ENV), remember=True)
+            return True
 
     def login(self, nip: str, token: str | None, env: str, remember: bool) -> None:
         nip = normalize_nip(nip)
@@ -170,6 +187,8 @@ class InvoiceService:
 
     def logout(self, forget: bool = False) -> None:
         with self._lock:
+            # Po ręcznym wylogowaniu nie logujemy się sami aż do następnego uruchomienia.
+            self.auto_login_tried = True
             if self._client:
                 self._client.logout()
                 self._client.close()
@@ -255,12 +274,28 @@ class InvoiceService:
                 "sellerName": info.seller_name,
             }
 
-    def invoices(self, page: int = 1) -> dict[str, Any]:
+    def invoices(self, page: int = 1, filter: str = "unpaid") -> dict[str, Any]:
         if not self.logged_in:
             raise LoginError("Najpierw zaloguj się do KSeF.")
         assert self.nip
         cache = self.store.cache(self.env, self.nip)
-        return build_invoice_view(cache, self._today(), page=page)
+        return build_invoice_view(cache, self._today(), page=page, filter=filter)
+
+    def set_paid(self, ksef_number: str, paid: bool) -> None:
+        """Ręczne oznaczenie zapłaty (KSeF nie wie, że zapłaciłeś przelewem). Zapisywane tylko lokalnie."""
+        with self._lock:
+            if not self.logged_in:
+                raise LoginError("Najpierw zaloguj się do KSeF.")
+            assert self.nip
+            cache = self.store.cache(self.env, self.nip)
+            entry = (cache.get("invoices") or {}).get(ksef_number)
+            if entry is None:
+                raise KeyError(ksef_number)
+            if paid:
+                entry["markedPaid"] = self._today().isoformat()
+            else:
+                entry.pop("markedPaid", None)
+            self.store.save_cache(self.env, self.nip, cache)
 
 
 def _slim_meta(meta: dict[str, Any]) -> dict[str, Any]:
@@ -286,17 +321,24 @@ def _rate_limit_message(retry_after: int | None) -> str:
 
 
 PAGE_SIZE = 10
+FILTERS = ("unpaid", "paid", "all")
 
 
-def build_invoice_view(cache: dict[str, Any], today: date, page: int = 1, page_size: int = PAGE_SIZE) -> dict[str, Any]:
-    """Strona listy faktur, od najnowszych (data wystawienia), z podsumowaniem kwot ze wszystkich faktur."""
+def build_invoice_view(
+    cache: dict[str, Any], today: date, page: int = 1, page_size: int = PAGE_SIZE, filter: str = "unpaid"
+) -> dict[str, Any]:
+    """Strona listy faktur (filtr zapłacone/niezapłacone), od najnowszych, z podsumowaniem kwot."""
+    if filter not in FILTERS:
+        filter = "unpaid"
     rows = []
     for entry in (cache.get("invoices") or {}).values():
         meta = entry.get("meta") or {}
         details = entry.get("details")
         due = details.get("dueDate") if details else None
         days_left = (date.fromisoformat(due) - today).days if due else None
-        paid = bool(details and details.get("paid"))
+        paid_on_invoice = bool(details and details.get("paid"))
+        marked_paid = entry.get("markedPaid")
+        paid = paid_on_invoice or bool(marked_paid)
         if paid:
             status = "paid"
         elif details is None:
@@ -323,6 +365,8 @@ def build_invoice_view(cache: dict[str, Any], today: date, page: int = 1, page_s
                 "dueDescription": (details or {}).get("dueDescription"),
                 "daysLeft": days_left,
                 "status": status,
+                "paidSource": ("invoice" if paid_on_invoice else "manual") if paid else None,
+                "markedPaidAt": marked_paid,
                 "bankAccounts": (details or {}).get("bankAccounts") or [],
             }
         )
@@ -336,7 +380,19 @@ def build_invoice_view(cache: dict[str, Any], today: date, page: int = 1, page_s
                 sums[r["currency"]] = round(sums.get(r["currency"], 0.0) + float(r["grossAmount"]), 2)
         return sums
 
-    total_count = len(rows)
+    counts = {
+        "all": len(rows),
+        "paid": sum(1 for r in rows if r["status"] == "paid"),
+    }
+    counts["unpaid"] = counts["all"] - counts["paid"]
+    if filter == "paid":
+        visible = [r for r in rows if r["status"] == "paid"]
+    elif filter == "unpaid":
+        visible = [r for r in rows if r["status"] != "paid"]
+    else:
+        visible = rows
+
+    total_count = len(visible)
     page_count = max(1, -(-total_count // page_size))
     page = min(max(1, page), page_count)
     start = (page - 1) * page_size
@@ -346,12 +402,13 @@ def build_invoice_view(cache: dict[str, Any], today: date, page: int = 1, page_s
         "today": today.isoformat(),
         "weekEnd": week_end.isoformat(),
         "lastSync": cache.get("lastSync"),
-        "invoices": rows[start : start + page_size],
+        "filter": filter,
+        "counts": counts,
+        "invoices": visible[start : start + page_size],
         "page": page,
         "pageSize": page_size,
         "pageCount": page_count,
         "total": total_count,
-        "unpaidCount": sum(1 for r in rows if r["status"] != "paid"),
         "summary": {
             "overdue": total({"overdue"}),
             "soon": total({"soon"}),

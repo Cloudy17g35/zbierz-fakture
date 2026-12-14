@@ -70,8 +70,22 @@ pip install -e '.[dev]'
 pytest
 ```
 
+## Zapłacone i niezapłacone
+
+Domyślnie widzisz tylko **niezapłacone** faktury. Filtry nad listą przełączają na zapłacone albo wszystkie.
+
+KSeF nie wie, czy zapłaciłeś przelewem. Faktura jest zapłacona, gdy:
+- sprzedawca zaznaczył to na fakturze (pole `Zaplacono` albo zapłata w całości), albo
+- klikniesz przy niej „Oznacz zapłatę”. To oznaczenie zapisuje się tylko lokalnie
+  w `~/.zbierz-fakture/` i można je cofnąć.
+
+## Automatyczne logowanie
+
+Gdy przy logowaniu zaznaczysz „Zapamiętaj w pęku kluczy systemu”, kolejne uruchomienia aplikacji
+logują się same NIP-em i tokenem z pęku kluczy. „Wyloguj” kończy sesję do następnego uruchomienia,
+a „Usuń zapisany token z tego komputera” wyłącza automatyczne logowanie.
+
 ## Na później
 
-- oznaczanie faktur jako zapłaconych (KSeF nie wie, czy zapłaciłeś przelewem),
 - logowanie certyfikatem KSeF,
 - przypomnienia o zbliżającym się terminie.

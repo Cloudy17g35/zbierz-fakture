@@ -21,6 +21,10 @@ class LoginRequest(BaseModel):
     remember: bool = True
 
 
+class PaidRequest(BaseModel):
+    paid: bool
+
+
 class LogoutRequest(BaseModel):
     forget: bool = False
 
@@ -64,6 +68,16 @@ def create_app(service: InvoiceService, port: int, demo: bool = False) -> FastAP
         result = service.sync()
         return {"ok": True, "message": result.message}
 
+    @app.post("/api/auto-login")
+    def auto_login():
+        try:
+            if not service.auto_login():
+                return {"ok": False}
+        except LoginError as exc:
+            return {"ok": False, "message": str(exc)}
+        result = service.sync()
+        return {"ok": True, "message": result.message}
+
     @app.post("/api/logout")
     def logout(body: LogoutRequest):
         service.logout(forget=body.forget)
@@ -78,11 +92,21 @@ def create_app(service: InvoiceService, port: int, demo: bool = False) -> FastAP
         return {"ok": True, "newInvoices": result.new_invoices, "message": result.message}
 
     @app.get("/api/invoices")
-    def invoices(page: int = 1):
+    def invoices(page: int = 1, filter: str = "unpaid"):
         try:
-            return service.invoices(page=page)
+            return service.invoices(page=page, filter=filter)
         except LoginError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    @app.post("/api/invoices/{ksef_number}/paid")
+    def set_paid(ksef_number: str, body: PaidRequest):
+        try:
+            service.set_paid(ksef_number, body.paid)
+        except LoginError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Nie ma takiej faktury.") from exc
+        return {"ok": True}
 
     @app.get("/")
     def index():
