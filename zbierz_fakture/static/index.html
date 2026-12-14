@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zbierz fakturę</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+</svg>
+
+<div id="banner-demo" class="demo-banner" hidden>Tryb demonstracyjny: przykładowe faktury, bez połączenia z KSeF.</div>
+
+<main id="view-login" class="login" hidden>
+  <form id="login-form" class="card login-card" novalidate>
+    <div class="brand"><svg class="icon logo" aria-hidden="true"><use href="#logo"/></svg><span>Zbierz fakturę</span></div>
+    <div>
+      <h1 id="login-title">Połącz z KSeF</h1>
+      <p id="login-lead" class="muted">Robisz to raz. Token zapisze się w pęku kluczy systemu, a aplikacja sama odnowi sesję przy każdym uruchomieniu.</p>
+    </div>
+    <div class="field">
+      <label for="nip">NIP firmy</label>
+      <input id="nip" name="nip" inputmode="numeric" autocomplete="off" placeholder="np. 526-025-02-74" required>
+    </div>
+    <div class="field">
+      <label for="token">Token KSeF</label>
+      <input id="token" name="token" type="password" autocomplete="off" spellcheck="false">
+      <span id="token-hint" class="hint">Wygenerujesz go w Aplikacji Podatnika KSeF z uprawnieniem do przeglądania faktur. Instrukcja jest w README.</span>
+    </div>
+    <div class="field">
+      <label for="env">Środowisko KSeF</label>
+      <select id="env" name="env"></select>
+    </div>
+    <label class="check"><input id="remember" type="checkbox" checked> Zapamiętaj w pęku kluczy systemu</label>
+    <p id="login-error" class="error" role="alert" hidden></p>
+    <button id="login-btn" class="btn primary" type="submit">Połącz i pobierz faktury</button>
+    <button id="forget-btn" class="btn link" type="button" hidden>Usuń zapisany token z tego komputera</button>
+  </form>
+  <p class="footnote">Dane zostają na tym komputerze. Token jest przechowywany w pęku kluczy systemu i trafia tylko do KSeF.</p>
+</main>
+
+<div id="view-list" hidden>
+  <header class="topbar">
+    <div class="brand"><svg class="icon logo" aria-hidden="true"><use href="#logo"/></svg><span>Zbierz fakturę</span><span id="top-nip" class="muted small"></span></div>
+    <div class="topbar-actions">
+      <span id="last-sync" class="muted small"></span>
+      <button id="sync-btn" class="btn secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#refresh"/></svg>Odśwież</button>
+      <button id="logout-btn" class="btn ghost" type="button">Wyloguj</button>
+    </div>
+  </header>
+  <main class="content">
+    <div class="heading-row">
+      <div>
+        <h1>Faktury zakupowe</h1>
+        <p id="list-lead" class="muted"></p>
+      </div>
+      <div class="tiles">
+        <div class="tile tile-overdue"><div class="tile-label">Po terminie</div><div id="sum-overdue" class="tile-value"></div></div>
+        <div class="tile tile-soon"><div id="sum-soon-label" class="tile-label">W ciągu 7 dni</div><div id="sum-soon" class="tile-value"></div></div>
+        <div class="tile"><div class="tile-label">Razem do zapłaty</div><div id="sum-unpaid" class="tile-value"></div></div>
+      </div>
+    </div>
+    <div class="filters" role="group" aria-label="Filtr faktur">
+      <button class="filter" type="button" data-filter="unpaid" aria-pressed="true">Niezapłacone <span class="count" id="count-unpaid"></span></button>
+      <button class="filter" type="button" data-filter="paid" aria-pressed="false">Zapłacone <span class="count" id="count-paid"></span></button>
+      <button class="filter" type="button" data-filter="all" aria-pressed="false">Wszystkie <span class="count" id="count-all"></span></button>
+    </div>
+    <p id="sync-message" class="notice" role="status" hidden></p>
+    <div class="card table-wrap">
+      <table>
+        <thead><tr><th scope="col">Data wystawienia</th><th scope="col">Termin płatności</th><th scope="col">Sprzedawca</th><th scope="col">Numer faktury</th><th scope="col" class="num">Kwota brutto</th><th scope="col">Numer KSeF</th><th scope="col"><span class="visually-hidden">Zapłata</span></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" class="empty" hidden></p>
+    </div>
+    <nav id="pager" class="pager" aria-label="Strony listy faktur" hidden>
+      <button id="prev-btn" class="btn secondary" type="button">← Nowsze</button>
+      <span id="page-info" class="muted small"></span>
+      <button id="next-btn" class="btn secondary" type="button">Starsze →</button>
+    </nav>
+  </main>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

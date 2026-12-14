@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zbierz-fakture"
+version = "0.1.0"
+description = "Lokalna aplikacja do podglądu faktur zakupowych z KSeF i ich terminów płatności"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "httpx>=0.27",
+  "cryptography>=42",
+  "keyring>=25",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+zbierz-fakture = "zbierz_fakture.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["zbierz_fakture*"]
+
+[tool.setuptools.package-data]
+zbierz_fakture = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
